@@ -1,0 +1,127 @@
+*Import Data
+import excel "C:\Users\Documents\Trade_Openess_Data.xlsx", sheet("Sheet1") firstrow
+
+
+* Import the Excel file with a specified sheet name (if needed)
+import excel "Trade_Openess_Data.xlsx", sheet("Sheet1") firstrow clear
+
+* Check the imported data
+describe
+
+** Perform summary statistics
+summarize GROWTH OPEN RAINF HC INV GOVT INF INITGDP TECH LAR LABOR PROP GOVQ
+
+**Transformation
+* Log transformation of all variables except REGION, adding 1 to handle zeros and negatives
+foreach var in GROWTH OPEN RAINF HC INV GOVT INF INITGDP TECH LAR LABOR PROP GOVQ {
+    gen log_`var' = log(`var' + 1)
+}
+
+* Verify the transformations
+list country year log_GROWTH log_OPEN log_RAINF log_HC log_INV log_GOVT log_INF log_INITGDP log_TECH log_LAR log_LABOR log_PROP log_GOVQ in 1/10
+
+
+*Create a numeric version of the country variable and Set the panel structure using the new country_id variable:
+encode country, gen(country_id)
+xtset country_id year
+
+**********unit root tests using fisher ppron
+foreach var in log_GROWTH log_OPEN log_RAINF log_HC log_INV log_GOVT log_INF log_INITGDP log_TECH log_LAR log_LABOR log_PROP log_GOVQ {
+    xtunitroot fisher `var', pperron lags(1) trend
+}
+
+
+***********@First difference
+* Generate differenced variables for non-stationary ones
+gen d_log_GOVT = D.log_GOVT
+gen d_log_TECH = D.log_TECH
+gen d_log_LAR = D.log_LAR
+gen d_log_PROP = D.log_PROP
+gen d_log_GOVQ = D.log_GOVQ
+
+* Perform Fisher-type unit-root tests on differenced variables
+foreach var in d_log_GOVT d_log_TECH d_log_LAR d_log_PROP d_log_GOVQ {
+    xtunitroot fisher `var', pperron lags(1) trend
+}
+
+
+
+*Hausman Tests
+* Run fixed-effects regression
+encode country, gen(country_num)
+*Convert String Variable to Numeric
+bysort country_num year: gen countrytrends = _n
+
+*Creating a countrytrends Variable
+*Fixed Effects
+xtreg log_GROWTH log_OPEN log_GOVQ log_INV log_HC log_GOVT log_INF log_INITGDP log_TECH log_PROP log_LABOR log_LAR, fe
+estimates store fe_model
+*Random Effects
+xtreg log_GROWTH log_OPEN log_GOVQ log_INV log_HC log_GOVT log_INF log_INITGDP log_TECH log_PROP log_LABOR log_LAR, re
+estimates store re_model
+*Hausman
+hausman fe_model re_model
+
+
+* Generate interaction terms
+gen interaction_OPEN_GOVQ = log_OPEN * log_GOVQ
+gen interaction_OPEN_LAR = log_OPEN * log_LAR
+gen interaction_OPEN_LABOR = log_OPEN * log_LABOR
+
+
+* Run random-effects regression
+* Step 1: Convert the string variable REGION to a numeric variable
+encode REGION, gen(REGION_num)
+
+* Step 2: Generate dummy variables for each region
+tabulate REGION_num, generate(DUMMY)
+
+* Step 3: Rename the generated dummies to have names like DUMMY_1, DUMMY_2, etc.
+rename DUMMY1 DUMMY_1
+rename DUMMY2 DUMMY_2
+rename DUMMY3 DUMMY_3
+rename DUMMY4 DUMMY_4
+rename DUMMY5 DUMMY_5
+rename DUMMY6 DUMMY_6
+rename DUMMY7 DUMMY_7
+
+* Step 4: Run the regression model with the generated dummy variables
+xtreg log_GROWTH log_OPEN interaction_OPEN_GOVQ interaction_OPEN_LAR interaction_OPEN_LABOR log_GOVQ log_INV log_HC log_GOVT log_INF log_INITGDP log_TECH log_PROP log_LABOR log_LAR DUMMY_1 DUMMY_2 DUMMY_3 DUMMY_4 DUMMY_5 DUMMY_6 DUMMY_7 i.country_num i.year i.countrytrends, re
+
+*Step 4: Checking its Robustness
+xtreg log_GROWTH log_OPEN interaction_OPEN_GOVQ interaction_OPEN_LAR interaction_OPEN_LABOR log_GOVQ log_INV log_HC log_GOVT log_INF log_INITGDP log_TECH log_PROP log_LABOR log_LAR DUMMY_1 DUMMY_2 DUMMY_3 DUMMY_4 DUMMY_5 DUMMY_6 DUMMY_7 i.country_num i.year i.countrytrends, re vce(robust)
+
+
+
+
+
+
+
+
+**IV
+* First Stage: Regress endogenous variable on the instrument and exogenous variables, including year fixed effects
+reg log_OPEN log_RAINF interaction_OPEN_GOVQ interaction_OPEN_LAR interaction_OPEN_LABOR log_GOVQ log_INV log_HC log_GOVT log_INF log_INITGDP log_TECH log_PROP log_LABOR log_LAR i.year
+
+* Save fitted values from the first stage
+predict fitted_log_OPEN, xb
+
+* Second Stage: Regress the dependent variable on fitted values, exogenous variables, and year fixed effects
+reg log_GROWTH fitted_log_OPEN interaction_OPEN_GOVQ interaction_OPEN_LAR interaction_OPEN_LABOR log_GOVQ log_INV log_HC log_GOVT log_INF log_INITGDP log_TECH log_PROP log_LABOR log_LAR DUMMY_1 DUMMY_2 DUMMY_3 DUMMY_4 DUMMY_5 DUMMY_6 DUMMY_7 i.country_num i.year i.countrytrends
+
+* Robustness check for Second Stage: Regress the dependent variable on fitted values, exogenous variables, and year fixed effects
+reg log_GROWTH fitted_log_OPEN interaction_OPEN_GOVQ interaction_OPEN_LAR interaction_OPEN_LABOR log_GOVQ log_INV log_HC log_GOVT log_INF log_INITGDP log_TECH log_PROP log_LABOR log_LAR DUMMY_1 DUMMY_2 DUMMY_3 DUMMY_4 DUMMY_5 DUMMY_6 DUMMY_7 i.country_num i.year i.countrytrends, robust
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
